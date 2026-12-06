@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FryIA · Monitor</title>
+<meta name="description" content="Monitor en tiempo real del traductor Braille FryIA: corriente, voltaje, temperatura, modo y pantalla.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* Colores del tema "Terminal" del dispositivo (braille_display.h) */
+:root{
+  --bg:#030a05; --card:#0b1a10; --line:#143022; --mute:#5f9c72; --off:#1f4a2f;
+  --verde:#39ff7a; --lima:#a6ff4d; --ambar:#ffcc33; --fosforo:#d9ffe4; --alerta:#ff3b3b;
+  --texto:#c9f5d6;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  --sans:"Space Grotesk",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--texto);font-family:var(--sans);font-size:15px}
+body{
+  background:
+    radial-gradient(1200px 500px at 85% -10%, rgba(57,255,122,.07), transparent 60%),
+    repeating-linear-gradient(0deg, rgba(57,255,122,.018) 0 1px, transparent 1px 3px),
+    var(--bg);
+  min-height:100vh;
+}
+.envoltura{max-width:1280px;margin:0 auto;padding:20px max(4vw,16px) 48px}
+a{color:var(--verde)}
+
+/* Cabecera */
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.marca{display:flex;align-items:center;gap:12px;min-width:0}
+.marca svg{flex:none}
+.marca h1{font:700 26px/1 var(--mono);letter-spacing:-.02em;margin:0;color:var(--verde);text-shadow:0 0 14px rgba(57,255,122,.45)}
+.marca p{margin:4px 0 0;color:var(--mute);font-size:13px}
+.estado{margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.chip{font:500 12px/1 var(--mono);padding:8px 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--mute);display:inline-flex;gap:8px;align-items:center;white-space:nowrap}
+.chip .led{width:8px;height:8px;border-radius:50%;background:var(--off)}
+.chip.ok{color:var(--verde);border-color:#1d5a35}.chip.ok .led{background:var(--verde);box-shadow:0 0 8px var(--verde)}
+.chip.warn{color:var(--ambar);border-color:#5a4a14}.chip.warn .led{background:var(--ambar)}
+.chip.mal{color:var(--alerta);border-color:#5a1d1d}.chip.mal .led{background:var(--alerta)}
+.modo-chip{font:700 13px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;padding:9px 14px;border-radius:999px;background:var(--verde);color:#021006}
+.modo-chip.falla{background:var(--alerta);color:#fff}
+.modo-chip.lectura,.modo-chip.prueba{background:var(--ambar)}
+button,select,input{font:500 13px var(--mono);color:var(--texto);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{cursor:pointer}button:hover{border-color:var(--mute)}
+button.activo{background:var(--verde);color:#021006;border-color:var(--verde)}
+
+details.ajustes{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 14px}
+details.ajustes summary{cursor:pointer;padding:12px 0;color:var(--mute);font:500 13px var(--mono)}
+.ajustes form{display:flex;gap:10px;flex-wrap:wrap;align-items:end;padding-bottom:14px}
+.ajustes label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--mute);flex:1 1 220px;min-width:0}
+.ajustes input{width:100%}
+.ajustes .nota{flex-basis:100%;margin:0;color:var(--mute);font-size:12px}
+
+h2{font:700 13px/1 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--mute);margin:34px 0 14px;display:flex;align-items:center;gap:12px}
+h2::after{content:"";flex:1;height:1px;background:var(--line)}
+
+/* Indicadores */
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;min-width:0}
+.kpi svg{width:84px;height:84px}
+.kpi .nombre{font-size:13px;color:var(--mute)}
+.kpi .valor{font:700 34px/1.05 var(--mono);letter-spacing:-.03em;margin:6px 0 4px;white-space:nowrap}
+.kpi .valor small{font-size:15px;font-weight:500;margin-left:4px;color:var(--mute)}
+.kpi .sub{font:400 12px var(--mono);color:var(--mute)}
+.kpi.alerta{border-color:var(--alerta)}.kpi.alerta .valor{color:var(--alerta)!important}
+.kpi.sin .valor{color:var(--off)!important}
+
+/* Graficas */
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.panel-cab{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.panel-cab h3{margin:0;font:600 16px var(--sans);color:var(--fosforo)}
+.panel-cab .der{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.leyenda{display:flex;gap:14px;flex-wrap:wrap;font:400 12px var(--mono);color:var(--mute)}
+.leyenda span{display:inline-flex;align-items:center;gap:6px}
+.leyenda i{width:14px;height:3px;border-radius:2px;display:inline-block}
+.lienzo{position:relative;height:300px}
+.lienzo.chico{height:190px}
+.graficas4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}
+
+/* Modo y pantalla */
+.sistema{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px}
+.replica-caja{display:grid;grid-template-columns:auto minmax(0,1fr);gap:22px;align-items:start}
+.replica{width:288px;height:360px;border-radius:12px;background:var(--bg);border:1px solid var(--line);box-shadow:inset 0 0 40px rgba(57,255,122,.06)}
+.detalles{display:flex;flex-direction:column;gap:14px;min-width:0}
+.dato .et{font-size:12px;color:var(--mute);margin-bottom:6px}
+.dato .tx{font:500 15px/1.4 var(--mono);color:var(--fosforo);word-break:break-word;min-height:21px}
+.fila12{display:grid;grid-template-columns:repeat(12,1fr);gap:4px}
+.fila12 div{aspect-ratio:1;border-radius:50%;border:1px solid var(--off);display:grid;place-items:center;font:500 10px var(--mono);color:var(--mute)}
+.fila12 div.on{background:var(--verde);border-color:var(--verde);color:#021006;box-shadow:0 0 8px rgba(57,255,122,.6)}
+.fila12.teclas div.on{background:var(--ambar);border-color:var(--ambar);box-shadow:0 0 8px rgba(255,204,51,.6)}
+.espejo-caja{display:flex;flex-direction:column;align-items:center;gap:12px}
+.modulo{background:#0d2a6b;border-radius:10px;padding:14px 12px 18px;box-shadow:0 10px 30px rgba(0,0,0,.5);position:relative}
+.modulo::before{content:"";position:absolute;top:5px;left:50%;width:60px;height:4px;margin-left:-30px;border-radius:2px;background:#0a1f50}
+#espejo{display:block;width:256px;height:320px;image-rendering:pixelated;background:#000;border:2px solid #000}
+.espejo-info{font:400 12px var(--mono);color:var(--mute);text-align:center}
+.zoom{display:flex;gap:6px}
+
+footer{margin-top:40px;color:var(--mute);font-size:12px;font-family:var(--mono);display:flex;gap:16px;flex-wrap:wrap}
+
+@media (max-width:1050px){
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sistema{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .kpis{grid-template-columns:1fr 1fr;gap:10px}
+  .kpi{grid-template-columns:1fr;padding:12px;gap:6px}
+  .kpi svg{width:56px;height:56px}
+  .kpi .valor{font-size:26px}
+  .graficas4{grid-template-columns:1fr}
+  .replica-caja{grid-template-columns:1fr;justify-items:center}
+  .detalles{width:100%}
+  .lienzo{height:240px}
+  .estado{margin-left:0}
+}
+</style>
+</head>
+<body>
+<div class="envoltura">
+
+<header>
+  <div class="marca">
+    <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+      <rect x="1" y="1" width="42" height="42" rx="10" fill="#0b1a10" stroke="#143022"/>
+      <g fill="#39ff7a"><circle cx="15" cy="12" r="3.4"/><circle cx="15" cy="22" r="3.4"/><circle cx="29" cy="12" r="3.4"/></g>
+      <g fill="#1f4a2f"><circle cx="29" cy="22" r="3.4"/><circle cx="15" cy="32" r="3.4"/><circle cx="29" cy="32" r="3.4"/></g>
+    </svg>
+    <div>
+      <h1>FryIA</h1>
+      <p>Traductor Braille · monitor en tiempo real</p>
+    </div>
+  </div>
+  <div class="estado">
+    <span id="chipConexion" class="chip"><span class="led"></span><span id="txtConexion">Desconectado</span></span>
+    <span id="chipDatos" class="chip"><span class="led"></span><span id="txtDatos">Sin datos</span></span>
+    <span id="modoChip" class="modo-chip">—</span>
+  </div>
+</header>
+
+<details class="ajustes" id="ajustes">
+  <summary>Conexión MQTT · <span id="resumenTema"></span></summary>
+  <form id="formAjustes">
+    <label>Servidor (WebSocket seguro)<input id="inServidor" spellcheck="false"></label>
+    <label>Tema del dispositivo<input id="inTema" spellcheck="false"></label>
+    <button type="submit">Conectar</button>
+    <button type="button" id="btnDemo">Simulación</button>
+    <p class="nota">El tema debe ser el mismo de <code>MQTT_TEMA</code> en config.h del firmware. El dispositivo publica en <code>tema/estado</code>, <code>tema/pantalla</code> y <code>tema/conexion</code>.</p>
+  </form>
+</details>
+
+<h2>Variables</h2>
+<section class="kpis" id="kpis"></section>
+
+<h2>Comportamiento</h2>
+<div class="panel">
+  <div class="panel-cab">
+    <h3>Todas las variables</h3>
+    <div class="leyenda" id="leyendaTodas"></div>
+    <div class="der">
+      <button data-ventana="60" class="activo">1 min</button>
+      <button data-ventana="300">5 min</button>
+      <button data-ventana="900">15 min</button>
+      <button id="btnPausa">Pausar</button>
+      <button id="btnCsv">CSV</button>
+    </div>
+  </div>
+  <div class="lienzo"><canvas id="gTodas"></canvas></div>
+</div>
+<div class="graficas4" id="graficas4"></div>
+
+<h2>Sistema</h2>
+<section class="sistema">
+  <div class="panel">
+    <div class="panel-cab"><h3 id="tituloModo">Modo actual</h3></div>
+    <div class="replica-caja">
+      <svg id="replica" class="replica" viewBox="0 0 128 160" role="img" aria-label="Réplica de la pantalla del modo actual"></svg>
+      <div class="detalles">
+        <div class="dato"><div class="et">Texto escrito (Modo Escritura)</div><div class="tx" id="dTexto">—</div></div>
+        <div class="dato"><div class="et">Frase en lectura (Modo Lectura)</div><div class="tx" id="dFrase">—</div></div>
+        <div class="dato"><div class="et">Puntos de lectura levantados · celda 1 (1–6) y celda 2 (7–12)</div><div class="fila12" id="dSalidas"></div></div>
+        <div class="dato"><div class="et">Teclas oprimidas</div><div class="fila12 teclas" id="dTeclas"></div></div>
+        <div class="dato"><div class="et">Ajustes</div><div class="tx" id="dAjustes">—</div></div>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-cab"><h3>Pantalla del dispositivo</h3>
+      <div class="der zoom"><button data-zoom="2" class="activo">×2</button><button data-zoom="3">×3</button></div>
+    </div>
+    <div class="espejo-caja">
+      <div class="modulo"><canvas id="espejo" width="128" height="160"></canvas></div>
+      <div class="espejo-info" id="espejoInfo">Esperando imagen del dispositivo…</div>
+    </div>
+  </div>
+</section>
+
+<footer><span>FryIA · Proyecto de grado · Traductor Braille ESP32-S3</span><span id="pieServidor"></span></footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+"use strict";
+const C = {bg:"#030a05",card:"#0b1a10",line:"#143022",mute:"#5f9c72",off:"#1f4a2f",
+           verde:"#39ff7a",lima:"#a6ff4d",ambar:"#ffcc33",fosforo:"#d9ffe4",alerta:"#ff3b3b",texto:"#c9f5d6"};
+
+// Variables: clave, nombre, unidad, color, escala del indicador, limite de proteccion
+const VARS = [
+  {k:"total", nombre:"Corriente total", u:"A", color:C.verde,   escala:5.0,  dec:2, eje:"yA"},
+  {k:"vbus",  nombre:"Voltaje del bus", u:"V", color:C.fosforo, escala:15.0, dec:2, eje:"yV"},
+  {k:"punto", nombre:"Corriente de un punto", u:"A", color:C.lima, escala:0.82, dec:3, eje:"yA"},
+  {k:"temp",  nombre:"Temperatura", u:"°C", color:C.ambar, escala:80.0, dec:1, eje:"yT"},
+];
+const ALERTA = 0.9;
+let lim = {total:5.0, punto:0.8, temp:70};
+
+// ---------- Ajustes ----------
+const DEF = {servidor:"wss://broker.emqx.io:8084/mqtt", tema:"fryia/tb-8k3m"};
+function leerAjuste(k){ try{ return localStorage.getItem("fryia_"+k) || DEF[k]; }catch(e){ return DEF[k]; } }
+function guardarAjuste(k,v){ try{ localStorage.setItem("fryia_"+k,v); }catch(e){} }
+const qs = new URLSearchParams(location.search);
+let servidor = qs.get("servidor") || leerAjuste("servidor");
+let tema = qs.get("tema") || leerAjuste("tema");
+const $ = id => document.getElementById(id);
+$("inServidor").value = servidor; $("inTema").value = tema;
+$("resumenTema").textContent = tema;
+
+// ---------- Indicadores ----------
+function arcoPath(cx,cy,r,a0,a1){
+  const p = a => [cx + r*Math.cos(a), cy + r*Math.sin(a)];
+  const [x0,y0] = p(a0), [x1,y1] = p(a1);
+  const grande = (a1-a0) > Math.PI ? 1 : 0;
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${grande} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+const A0 = Math.PI*0.75, BARRIDO = Math.PI*1.5;
+function arcoSvg(frac,color,r=34,cx=42,cy=42,grosor=7){
+  frac = Math.max(0,Math.min(1,frac||0));
+  const fondo = arcoPath(cx,cy,r,A0,A0+BARRIDO);
+  const val = frac > 0.002 ? `<path d="${arcoPath(cx,cy,r,A0,A0+BARRIDO*frac)}" stroke="${color}" stroke-width="${grosor}" fill="none" stroke-linecap="round"/>` : "";
+  return `<path d="${fondo}" stroke="${C.off}" stroke-width="${grosor}" fill="none" stroke-linecap="round"/>${val}`;
+}
+const ICONOS = {
+  total:`<path d="M44 26 L36 43 h8 l-4 15 12-19 h-8 l5-13z" fill="currentColor"/>`,
+  vbus:`<text x="42" y="50" text-anchor="middle" font-family="JetBrains Mono" font-weight="700" font-size="20" fill="currentColor">V</text>`,
+  punto:`<circle cx="42" cy="42" r="10" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="42" cy="42" r="5" fill="currentColor"/>`,
+  temp:`<path d="M39 28 a3 3 0 0 1 6 0 v15 a7 7 0 1 1 -6 0z" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="42" cy="49" r="3.5" fill="currentColor"/>`,
+};
+$("kpis").innerHTML = VARS.map(v => `
+  <div class="kpi sin" id="kpi_${v.k}">
+    <svg viewBox="0 0 84 84" style="color:${v.color}"><g id="arco_${v.k}">${arcoSvg(0,v.color)}</g>${ICONOS[v.k]}</svg>
+    <div style="min-width:0">
+      <div class="nombre">${v.nombre}</div>
+      <div class="valor" id="val_${v.k}" style="color:${v.color}">--<small>${v.u}</small></div>
+      <div class="sub" id="sub_${v.k}">sin lectura</div>
+    </div>
+  </div>`).join("");
+
+// ---------- Graficas ----------
+Chart.defaults.color = C.mute;
+Chart.defaults.font.family = "JetBrains Mono, monospace";
+Chart.defaults.font.size = 11;
+Chart.defaults.borderColor = C.line;
+let ventana = 60, pausa = false;
+const series = {total:[], vbus:[], punto:[], temp:[]};
+const MAX_PUNTOS = 2400;
+const fmtHora = v => new Date(v).toLocaleTimeString("es-CO",{hour12:false});
+function ejeX(){ return {type:"linear", grid:{color:C.line}, ticks:{maxTicksLimit:6, callback:fmtHora}}; }
+function ejeY(titulo, pos, mostrarGrid=true){
+  return {type:"linear", position:pos, beginAtZero:true, grid:{color:mostrarGrid?C.line:"transparent"},
+          title:{display:true, text:titulo, color:C.mute}, ticks:{maxTicksLimit:6}};
+}
+const comunes = {
+  animation:false, responsive:true, maintainAspectRatio:false, parsing:false, normalized:true,
+  interaction:{mode:"nearest", axis:"x", intersect:false},
+  plugins:{legend:{display:false}, tooltip:{backgroundColor:C.card, borderColor:C.line, borderWidth:1,
+    titleColor:C.fosforo, bodyColor:C.texto,
+    callbacks:{title: it => it.length ? fmtHora(it[0].parsed.x) : ""}}},
+  elements:{point:{radius:0, hoverRadius:3}, line:{borderWidth:2, tension:0.25}},
+};
+const gTodas = new Chart($("gTodas"), {
+  type:"line",
+  data:{datasets: VARS.map(v => ({label:`${v.nombre} (${v.u})`, data:series[v.k], borderColor:v.color,
+         backgroundColor:v.color, yAxisID:v.eje, borderDash: v.k==="vbus" ? [6,4] : []}))},
+  options:{...comunes, scales:{x:ejeX(), yA:ejeY("A","left"), yV:ejeY("V","right",false),
+           yT:{...ejeY("°C","right",false), ticks:{maxTicksLimit:6, color:C.ambar}}}},
+});
+$("leyendaTodas").innerHTML = VARS.map(v => `<span><i style="background:${v.color}"></i>${v.nombre}</span>`).join("");
+
+const limitePlugin = {
+  id:"limite",
+  afterDraw(ch, a, opt){
+    if (opt.valor == null) return;
+    const y = ch.scales.y.getPixelForValue(opt.valor);
+    if (y < ch.chartArea.top || y > ch.chartArea.bottom) return;
+    const c = ch.ctx; c.save(); c.strokeStyle = C.alerta; c.setLineDash([4,4]); c.lineWidth = 1;
+    c.beginPath(); c.moveTo(ch.chartArea.left, y); c.lineTo(ch.chartArea.right, y); c.stroke();
+    c.fillStyle = C.alerta; c.font = "11px JetBrains Mono"; c.textAlign = "right";
+    c.fillText("límite " + opt.valor, ch.chartArea.right - 4, y - 4); c.restore();
+  }
+};
+$("graficas4").innerHTML = VARS.map(v => `
+  <div class="panel"><div class="panel-cab"><h3>${v.nombre}</h3>
+  <div class="der leyenda"><span id="rango_${v.k}">mín — · máx —</span></div></div>
+  <div class="lienzo chico"><canvas id="g_${v.k}"></canvas></div></div>`).join("");
+const gIndiv = {};
+for (const v of VARS){
+  gIndiv[v.k] = new Chart($("g_"+v.k), {
+    type:"line", plugins:[limitePlugin],
+    data:{datasets:[{data:series[v.k], borderColor:v.color, fill:true,
+           backgroundColor: v.color + "1f", label:v.nombre}]},
+    options:{...comunes, scales:{x:ejeX(), y:{...ejeY(v.u,"left"), suggestedMax: v.escala*0.5}},
+             plugins:{...comunes.plugins, limite:{valor: v.k==="vbus" ? null : lim[v.k]}}},
+  });
+}
+function ajustarVentana(){
+  const fin = Date.now(), ini = fin - ventana*1000;
+  for (const g of [gTodas, ...Object.values(gIndiv)]){ g.options.scales.x.min = ini; g.options.scales.x.max = fin; }
+}
+let pendienteGraficas = false;
+function redibujar(){
+  if (pausa || pendienteGraficas) return;
+  pendienteGraficas = true;
+  requestAnimationFrame(() => {
+    pendienteGraficas = false;
+    ajustarVentana();
+    const ini = Date.now() - ventana*1000;
+    for (const v of VARS){
+      const vis = series[v.k].filter(p => p.x >= ini).map(p => p.y);
+      $("rango_"+v.k).textContent = vis.length ? `mín ${Math.min(...vis).toFixed(v.dec)} · máx ${Math.max(...vis).toFixed(v.dec)} ${v.u}` : "mín — · máx —";
+    }
+    gTodas.update("none"); Object.values(gIndiv).forEach(g => g.update("none"));
+  });
+}
+document.querySelectorAll("[data-ventana]").forEach(b => b.onclick = () => {
+  ventana = +b.dataset.ventana;
+  document.querySelectorAll("[data-ventana]").forEach(x => x.classList.toggle("activo", x===b));
+  redibujar();
+});
+$("btnPausa").onclick = () => { pausa = !pausa; $("btnPausa").textContent = pausa ? "Seguir" : "Pausar";
+  $("btnPausa").classList.toggle("activo", pausa); if (!pausa) redibujar(); };
+$("btnCsv").onclick = () => {
+  const filas = ["hora,corriente_total_A,voltaje_bus_V,corriente_punto_A,temperatura_C"];
+  const n = series.total.length;
+  for (let i=0;i<n;i++){
+    const t = series.total[i].x;
+    const y = k => { const p = series[k][i]; return p && p.y!=null ? p.y : ""; };
+    filas.push([new Date(t).toISOString(), y("total"), y("vbus"), y("punto"), y("temp")].join(","));
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([filas.join("\n")], {type:"text/csv"}));
+  a.download = "fryia-variables.csv"; a.click();
+};
+
+// ---------- Indicadores ----------
+function pintarKpi(k, ok, valor, sub){
+  const v = VARS.find(x => x.k===k);
+  const kpi = $("kpi_"+k);
+  kpi.classList.toggle("sin", !ok);
+  const limite = lim[k];
+  const alerta = ok && limite != null && k!=="vbus" && valor >= limite*ALERTA;
+  kpi.classList.toggle("alerta", alerta);
+  $("val_"+k).innerHTML = (ok ? valor.toFixed(v.dec) : "--") + `<small>${v.u}</small>`;
+  $("arco_"+k).innerHTML = arcoSvg(ok ? valor / v.escala : 0, alerta ? C.alerta : v.color);
+  $("sub_"+k).textContent = ok ? sub : "sin lectura";
+}
+
+// ---------- Replica de las pantallas del dispositivo (128 x 160) ----------
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function celdaSvg(x,y,mascara,{espejo=false,sz=15,gx=5,pitch=16,numeros=true,color=C.verde,borde=true}={}){
+  let s = borde ? `<rect x="${x}" y="${y}" width="${sz*2+gx+8}" height="${sz+pitch*2+4}" rx="7" fill="${C.card}" stroke="${C.line}"/>` : "";
+  for (let d=0; d<6; d++){
+    const izq = d<3 ? !espejo : espejo;
+    const px = x + (izq ? 4 : 4+sz+gx), py = y + 2 + (d%3)*pitch;
+    const on = (mascara >> d) & 1, r = sz/2;
+    s += `<circle cx="${px+r}" cy="${py+r}" r="${r-0.5}" fill="${on?color:C.bg}" stroke="${on?color:C.off}" ${on?`filter="url(#brillo)"`:""}/>`;
+    if (numeros) s += `<text x="${px+r}" y="${py+r+3.2}" text-anchor="middle" font-size="9" font-family="JetBrains Mono" font-weight="700" fill="${on?C.bg:C.mute}">${d+1}</text>`;
+  }
+  return s;
+}
+const defs = `<defs><filter id="brillo" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+const txt = (x,y,t,{size=12,color=C.fosforo,anchor="start",peso=500,familia="Space Grotesk"}={}) =>
+  `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" text-anchor="${anchor}" font-weight="${peso}" font-family="${familia}">${esc(t)}</text>`;
+
+function pantallaVariables(e){
+  const cen = [[32,32],[96,32],[32,111],[96,111]];
+  const nombres = ["Total A","Bus V","Punto A","Temp"];
+  const datos = [[e.total.ok,e.total.a,"total",2],[e.total.ok,e.total.v,"vbus",1],[e.punto.ok,e.punto.a,"punto",2],[e.temp.ok,e.temp.c,"temp",0]];
+  let s = "";
+  datos.forEach(([ok,val,k,dec],i) => {
+    const v = VARS.find(x=>x.k===k), [cx,cy] = cen[i];
+    const alerta = ok && k!=="vbus" && val >= lim[k]*ALERTA;
+    s += arcoSvg(ok ? val/v.escala : 0, alerta?C.alerta:v.color, 24, cx, cy, 5);
+    s += txt(cx, cy+4, ok ? val.toFixed(dec) : "--", {size:12, anchor:"middle", color:alerta?C.alerta:v.color, peso:700, familia:"JetBrains Mono"});
+    s += txt(cx, cy+33, nombres[i], {size:9, anchor:"middle", color:C.mute});
+  });
+  const etiqueta = e.modo==="falla" ? "FALLA" : e.modo==="prueba" ? "TEST" : "";
+  if (etiqueta) s += `<rect x="44" y="66" width="40" height="15" rx="7.5" fill="${e.modo==="falla"?C.alerta:C.ambar}"/>` + txt(64,77,etiqueta,{size:9,anchor:"middle",color:C.bg,peso:700,familia:"JetBrains Mono"});
+  return s;
+}
+function pantallaEscritura(e){
+  let s = `<g transform="translate(3,3) scale(0.62)" fill="none" stroke="${C.verde}" stroke-width="2.2"><rect x="1" y="4" width="17" height="17" rx="3"/><path d="M8 15 l1-4 9-9 3 3 -9 9z" fill="${C.verde}"/></g>`;
+  s += txt(21, 13, e.palabra || "", {size:12, color:C.fosforo, peso:700, familia:"JetBrains Mono"});
+  s += `<path d="M10 42 h-7 m3-3 l-3 3 3 3" stroke="${C.ambar}" stroke-width="1.6" fill="none"/>`;
+  s += celdaSvg(68,18,e.celdas.entrada[0],{espejo:true,color:C.ambar});
+  s += celdaSvg(17,18,e.celdas.entrada[1],{espejo:true,color:C.ambar});
+  s += txt(89,78,e.letras.entrada[0],{anchor:"middle",color:C.ambar,peso:700}) + txt(38,78,e.letras.entrada[1],{anchor:"middle",color:C.ambar,peso:700});
+  [[68,0],[17,1]].forEach(([x,c]) => {
+    const f = e.celdas.espera[c];
+    s += `<rect x="${x}" y="85" width="43" height="2" rx="1" fill="${C.off}"/>`;
+    if (f >= 0) s += `<rect x="${x}" y="85" width="${(43*Math.min(1,f)).toFixed(1)}" height="2" rx="1" fill="${C.ambar}"/>`;
+  });
+  s += `<path d="M3 113 h7 m-3-3 l3 3 -3 3" stroke="${C.verde}" stroke-width="1.6" fill="none"/>`;
+  s += celdaSvg(17,89,e.celdas.salida[0]) + celdaSvg(68,89,e.celdas.salida[1]);
+  s += txt(38,150,e.letras.salida[0],{anchor:"middle",peso:700}) + txt(89,150,e.letras.salida[1],{anchor:"middle",peso:700});
+  return s;
+}
+function pantallaLectura(e){
+  const L = e.lectura;
+  let s = `<rect x="3.5" y="4.5" width="8" height="12" rx="1" fill="none" stroke="${C.verde}"/><rect x="11.5" y="4.5" width="8" height="12" rx="1" fill="none" stroke="${C.verde}"/>`;
+  s += txt(23, 14, L.frase || "", {size:12, peso:700, familia:"JetBrains Mono"});
+  s += txt(4, 29, L.total>0 && L.paso>0 ? `paso ${L.paso} de ${L.total}` : (L.total>0 ? "listo" : "esperando frase"), {size:10, color:C.mute});
+  s += celdaSvg(11,40,e.celdas.salida[0],{sz:17,gx:7,pitch:19}) + celdaSvg(67,40,e.celdas.salida[1],{sz:17,gx:7,pitch:19});
+  s += txt(35,114,e.letras.salida[0],{anchor:"middle",size:13,peso:700}) + txt(91,114,e.letras.salida[1],{anchor:"middle",size:13,peso:700});
+  const f = L.total>0 ? L.paso/L.total : 0;
+  s += `<rect x="4" y="127" width="120" height="3" rx="1.5" fill="${C.off}"/><rect x="4" y="127" width="${(120*f).toFixed(1)}" height="3" rx="1.5" fill="${C.verde}"/>`;
+  s += `<circle cx="10" cy="146" r="6" fill="none" stroke="${C.mute}" stroke-width="1.4"/><path d="M10 142 v4 l3 2" stroke="${C.mute}" stroke-width="1.4" fill="none"/>`;
+  s += txt(22,150,`${(L.seg??1.5).toFixed(1)} s por paso`,{size:10,color:C.mute});
+  return s;
+}
+let parpadeo = false;
+function pantallaRostro(e){
+  let s = `<rect x="20" y="40" width="88" height="58" rx="14" fill="${C.card}" stroke="${C.line}"/>`;
+  const ojo = parpadeo ? `height="2" y="62"` : `height="12" y="57"`;
+  s += `<rect x="42" ${ojo} width="12" rx="6" fill="${C.verde}" filter="url(#brillo)"/><rect x="74" ${ojo} width="12" rx="6" fill="${C.verde}" filter="url(#brillo)"/>`;
+  [[48,80],[56,84],[64,85],[72,84],[80,80]].forEach(([x,y]) => s += `<circle cx="${x}" cy="${y}" r="2.6" fill="${C.verde}"/>`);
+  s += txt(64,124,"FryIA",{anchor:"middle",size:14,peso:700,familia:"JetBrains Mono",color:C.verde});
+  s += txt(64,142, e.modo==="falla" ? (e.falla||"falla") : "Di “Jarvis” para hablar", {anchor:"middle",size:9,color:e.modo==="falla"?C.alerta:C.mute});
+  return s;
+}
+const NOMBRES_MODO = {normal:"Normal (asistente)", escritura:"Modo Escritura", lectura:"Modo Lectura", prueba:"Prueba de puntos", falla:"Falla: salidas apagadas"};
+function pintarReplica(e){
+  let p = e.pantalla;
+  if (!p || p==="ninguna") p = e.modo==="escritura" ? "escritura" : e.modo==="lectura" ? "lectura" : "rostro";
+  const cuerpo = p==="variables" ? pantallaVariables(e) : p==="escritura" ? pantallaEscritura(e)
+               : p==="lectura" ? pantallaLectura(e) : pantallaRostro(e);
+  $("replica").innerHTML = defs + `<rect width="128" height="160" fill="${C.bg}"/>` + cuerpo;
+  $("tituloModo").textContent = (NOMBRES_MODO[e.modo] || e.modo) + (p==="variables" ? " · pantalla de variables" : "");
+}
+
+// ---------- Estado completo ----------
+let ultimoEstado = null, ultimoMs = 0;
+const fila12 = (id, mascara) => { $(id).innerHTML = Array.from({length:12},(_,i) => `<div class="${(mascara>>i)&1?"on":""}">${i+1}</div>`).join(""); };
+function recibirEstado(e){
+  ultimoEstado = e; ultimoMs = Date.now();
+  if (e.lim) { lim = e.lim; for (const k of ["total","punto","temp"]) if (gIndiv[k]) gIndiv[k].options.plugins.limite.valor = lim[k]; }
+  const t = Date.now();
+  const empujar = (k, ok, y) => { const s = series[k]; s.push({x:t, y: ok ? y : null}); if (s.length > MAX_PUNTOS) s.splice(0, s.length-MAX_PUNTOS); };
+  empujar("total", e.total.ok, e.total.a); empujar("vbus", e.total.ok, e.total.v);
+  empujar("punto", e.punto.ok, e.punto.a); empujar("temp", e.temp.ok, e.temp.c);
+  pintarKpi("total", e.total.ok, e.total.a, `${e.total.w.toFixed(1)} W · máx ${e.total.max.toFixed(2)} A`);
+  pintarKpi("vbus", e.total.ok, e.total.v, `bus de los solenoides`);
+  pintarKpi("punto", e.punto.ok, e.punto.a, `${e.punto.w.toFixed(2)} W · máx ${e.punto.max.toFixed(3)} A`);
+  pintarKpi("temp", e.temp.ok, e.temp.c, `límite ${lim.temp} °C`);
+  const mc = $("modoChip"); mc.textContent = e.modo; mc.className = "modo-chip " + e.modo;
+  pintarReplica(e);
+  $("dTexto").textContent = e.texto || "—";
+  $("dFrase").textContent = e.lectura.frase || "—";
+  fila12("dSalidas", e.salidas); fila12("dTeclas", e.entradas);
+  $("dAjustes").textContent = `confirmación ${(e.esp_ms/1000).toFixed(1)} s · lectura ${(e.vel_ms/1000).toFixed(1)} s por paso · tema ${e.tema}`;
+  redibujar();
+}
+fila12("dSalidas",0); fila12("dTeclas",0);
+
+// ---------- Espejo de la pantalla (RLE RGB565) ----------
+const ctxEspejo = $("espejo").getContext("2d");
+function recibirPantalla(bytes){
+  if (bytes.length < 7 || bytes[0] !== 70 || bytes[1] !== 66) return;
+  const w = bytes[3] | (bytes[4]<<8), h = bytes[5] | (bytes[6]<<8);
+  const cv = $("espejo"); if (cv.width !== w || cv.height !== h){ cv.width = w; cv.height = h; }
+  const img = ctxEspejo.createImageData(w, h), d = img.data;
+  let p = 0, i = 7; const total = w*h;
+  while (i + 2 < bytes.length && p < total){
+    const n = bytes[i], c = bytes[i+1] | (bytes[i+2]<<8); i += 3;
+    const r = ((c>>11)&31)*255/31, g = ((c>>5)&63)*255/63, b = (c&31)*255/31;
+    for (let k=0;k<n && p<total;k++,p++){ const o=p*4; d[o]=r; d[o+1]=g; d[o+2]=b; d[o+3]=255; }
+  }
+  ctxEspejo.putImageData(img, 0, 0);
+  $("espejoInfo").textContent = `Actualizada ${fmtHora(Date.now())} · ${w}×${h} px · ${(bytes.length/1024).toFixed(1)} kB`;
+}
+document.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => {
+  const z = +b.dataset.zoom; $("espejo").style.width = 128*z+"px"; $("espejo").style.height = 160*z+"px";
+  document.querySelectorAll("[data-zoom]").forEach(x => x.classList.toggle("activo", x===b));
+});
+
+// ---------- MQTT ----------
+let cliente = null;
+function chip(id, txtId, clase, texto){ $(id).className = "chip " + clase; $(txtId).textContent = texto; }
+function conectar(){
+  detenerDemo();
+  if (cliente) { try { cliente.end(true); } catch(e){} }
+  $("resumenTema").textContent = tema; $("pieServidor").textContent = servidor.replace(/^wss?:\/\//,"");
+  if (typeof mqtt === "undefined") { chip("chipConexion","txtConexion","mal","Sin librería MQTT"); return; }
+  chip("chipConexion","txtConexion","warn","Conectando…");
+  cliente = mqtt.connect(servidor, {clientId:"fryia-web-"+Math.random().toString(16).slice(2,10), reconnectPeriod:3000, connectTimeout:8000, clean:true});
+  cliente.on("connect", () => { chip("chipConexion","txtConexion","ok","Servidor conectado"); cliente.subscribe(tema + "/#"); });
+  cliente.on("reconnect", () => chip("chipConexion","txtConexion","warn","Reconectando…"));
+  cliente.on("offline", () => chip("chipConexion","txtConexion","mal","Sin conexión"));
+  cliente.on("error", () => chip("chipConexion","txtConexion","mal","Error de conexión"));
+  cliente.on("message", (topic, msg) => {
+    const sub = topic.slice(tema.length + 1);
+    if (sub === "estado") { try { recibirEstado(JSON.parse(new TextDecoder().decode(msg))); } catch(e){ console.warn(e); } }
+    else if (sub === "pantalla") recibirPantalla(new Uint8Array(msg));
+  });
+}
+$("formAjustes").onsubmit = ev => {
+  ev.preventDefault();
+  servidor = $("inServidor").value.trim() || DEF.servidor; tema = $("inTema").value.trim().replace(/\/+$/,"") || DEF.tema;
+  guardarAjuste("servidor", servidor); guardarAjuste("tema", tema); conectar();
+};
+setInterval(() => {
+  const edad = (Date.now() - ultimoMs)/1000;
+  if (!ultimoMs) chip("chipDatos","txtDatos","","Sin datos del dispositivo");
+  else if (edad < 3) chip("chipDatos","txtDatos","ok","Dispositivo en línea");
+  else chip("chipDatos","txtDatos","mal",`Sin datos hace ${Math.round(edad)} s`);
+  parpadeo = !parpadeo && Math.random() < 0.15;
+  if (ultimoEstado && (ultimoEstado.pantalla==="ninguna" || !ultimoEstado.pantalla) && ultimoEstado.modo==="normal") pintarReplica(ultimoEstado);
+  if (!pausa) redibujar();
+}, 1000);
+
+// ---------- Simulacion (para probar la pagina sin el dispositivo) ----------
+let demoTimer = null;
+function detenerDemo(){ if (demoTimer){ clearInterval(demoTimer); demoTimer = null; $("btnDemo").classList.remove("activo"); } }
+function iniciarDemo(){
+  if (cliente) { try { cliente.end(true); } catch(e){} cliente = null; }
+  chip("chipConexion","txtConexion","warn","Simulación");
+  $("btnDemo").classList.add("activo");
+  const BR = {h:0x13,o:0x15,l:0x07,a:0x01,m:0x0D,u:0x25,n:0x1D,d:0x19};
+  const frase = ["ho","la"," ","mu","n","do"];
+  let k = 0, temp = 31;
+  // historial previo para que las graficas no arranquen vacias
+  const t0 = Date.now() - 60000;
+  for (let i=0;i<120;i++){
+    const t = t0 + i*500, on = Math.sin(i/7) > 0.2;
+    series.total.push({x:t, y: (on?1.6:0.35) + Math.random()*0.08});
+    series.vbus.push({x:t, y: 12.1 - (on?0.25:0) + Math.random()*0.05});
+    series.punto.push({x:t, y: (on?0.52:0) + Math.random()*0.02});
+    series.temp.push({x:t, y: 30 + i*0.012 + Math.random()*0.2});
+  }
+  demoTimer = setInterval(() => {
+    k++;
+    const fase = Math.floor(k/24) % 3;  // escritura, lectura, variables
+    const paso = Math.floor(k/3) % frase.length, par = frase[paso];
+    const c1 = par === " " ? 0 : BR[par[0]], c2 = par.length>1 ? BR[par[1]] : 0;
+    const on = (c1|c2) ? 1 : 0, nPuntos = bits(c1)+bits(c2);
+    temp += 0.01 + Math.random()*0.02;
+    const e = {
+      t:k*500, modo: fase===1 ? "lectura" : "escritura", pantalla: fase===2 ? "variables" : (fase===1 ? "lectura" : "escritura"), tema:"terminal",
+      total:{ok:1, a:0.32 + nPuntos*0.27 + Math.random()*0.05, v:12.1 - nPuntos*0.04, w:0, max:2.1},
+      punto:{ok:1, a: (c1&1) ? 0.52 + Math.random()*0.02 : 0.002, v:12.0, w:0, max:0.55},
+      temp:{ok:1, c:temp}, lim:{total:5, punto:0.8, temp:70},
+      salidas: c1 | (c2<<6), entradas: fase===0 && k%5<2 ? 0x13 : 0, esp_ms:3000, vel_ms:1500, falla:"",
+      celdas:{entrada: fase===0 && k%5<2 ? [0x13,0] : [0,0], salida:[c1,c2], espera:[fase===0 ? (k%6)/6 : -1, -1]},
+      letras:{entrada: fase===0 && k%5<2 ? ["h",""] : ["",""], salida: par===" " ? ["",""] : [par[0], par[1]||""]},
+      palabra:"hola", texto:"hola mundo", lectura:{paso:paso+1, total:frase.length, seg:1.5, frase:"hola mundo"},
+    };
+    e.total.w = e.total.a*e.total.v; e.punto.w = e.punto.a*e.punto.v;
+    recibirEstado(e);
+    if (k%2===0) espejoDesdeReplica();
+  }, 500);
+}
+function bits(m){ let n=0; while(m){ n+=m&1; m>>=1; } return n; }
+// En simulacion el espejo se dibuja a partir de la replica
+function espejoDesdeReplica(){
+  const svg = new XMLSerializer().serializeToString($("replica"));
+  const img = new Image();
+  img.onload = () => { ctxEspejo.drawImage(img,0,0,128,160); $("espejoInfo").textContent = "Simulación · imagen generada en la página"; };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace("<svg ", '<svg width="128" height="160" '));
+}
+$("btnDemo").onclick = () => demoTimer ? conectar() : iniciarDemo();
+
+if (qs.has("demo")) iniciarDemo(); else conectar();
+</script>
+</body>
+</html>
